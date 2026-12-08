@@ -11,12 +11,13 @@ use gpui_kit::component::{
     h_flex,
     label::Label,
     switch::Switch,
+    tooltip::Tooltip,
     v_flex,
 };
 use gpui_kit::{
-    AppContext as _, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, TaskExt as _, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, px, rems, size,
+    AppContext as _, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
+    TaskExt as _, TitlebarOptions, Window, WindowBounds, WindowOptions, px, rems, size,
 };
 
 const APP_NAME: &str = "AcerControl";
@@ -81,15 +82,15 @@ impl ChargeLimitView {
         .detach();
     }
 
-    fn status_text(&self) -> SharedString {
+    /// 开关本身表达开/关状态，只有校准、进行中与出错时才需要说明文字。
+    fn status_text(&self) -> Option<SharedString> {
         match self.pending {
-            Some(Request::Read) => "正在读取限充状态".into(),
-            Some(Request::Set(_)) => "正在设置限充".into(),
+            Some(Request::Read) => Some("正在读取限充状态".into()),
+            Some(Request::Set(_)) => Some("正在设置限充".into()),
             None => match self.status {
-                Some(status) if status.is_calibrating() => "电池正在校准".into(),
-                Some(status) if status.is_enabled() => "已开启".into(),
-                Some(_) => "已关闭".into(),
-                None => self.error.clone().unwrap_or_else(|| "状态未知".into()),
+                Some(status) if status.is_calibrating() => Some("电池正在校准".into()),
+                Some(_) => None,
+                None => Some(self.error.clone().unwrap_or_else(|| "状态未知".into())),
             },
         }
     }
@@ -119,10 +120,9 @@ impl Render for ChargeLimitView {
                             .text_lg()
                             .font_weight(FontWeight::SEMIBOLD),
                     )
-                    .child(
-                        Label::new(self.status_text())
-                            .text_sm()
-                            .text_color(status_color),
+                    .children(
+                        self.status_text()
+                            .map(|text| Label::new(text).text_sm().text_color(status_color)),
                     ),
             )
             .child(
@@ -149,6 +149,7 @@ impl Render for ChargeLimitView {
             Some(Err(_)) => ("读取失败", "读取失败"),
             None => ("读取中", "读取中"),
         };
+        let serial = serial_number.to_owned();
         let device_info = DescriptionList::horizontal()
             .columns(1)
             .small()
@@ -156,7 +157,15 @@ impl Render for ChargeLimitView {
             .item("型号", Label::new(model.to_owned()).into_any_element(), 1)
             .item(
                 "序列号",
-                Label::new(serial_number.to_owned()).into_any_element(),
+                h_flex()
+                    .cursor_pointer()
+                    .id("serial-number")
+                    .tooltip(|window, cx| Tooltip::new("点击复制序列号").build(window, cx))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(serial.clone()));
+                    }))
+                    .child(Label::new(serial_number.to_owned()))
+                    .into_any_element(),
                 1,
             );
 

@@ -9,6 +9,9 @@ serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 wmi = { version = "0.18.4", default-features = false }
 
+[build-dependencies]
+winres = "0.1"
+
 [profile.release]
 opt-level = "z"
 lto = "fat"
