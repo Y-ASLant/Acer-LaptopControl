@@ -74,7 +74,7 @@ struct StatusRequest {
     #[serde(rename = "uFunctionQuery")]
     query: u8,
     #[serde(rename = "uReserved")]
-    reserved: Vec<u8>,
+    reserved: &'static [u8],
 }
 
 #[derive(Deserialize)]
@@ -96,7 +96,7 @@ struct LimitRequest {
     #[serde(rename = "uFunctionStatus")]
     state: u8,
     #[serde(rename = "uReservedIn")]
-    reserved: Vec<u8>,
+    reserved: &'static [u8],
 }
 
 #[derive(Deserialize)]
@@ -107,7 +107,7 @@ struct LimitResponse {
 
 struct Controller {
     connection: WMIConnection,
-    battery: BatteryControl,
+    path: String,
 }
 
 impl Controller {
@@ -115,24 +115,22 @@ impl Controller {
         let connection = WMIConnection::with_namespace_path(r"ROOT\WMI")?;
         let batteries: Vec<BatteryControl> =
             connection.raw_query("SELECT * FROM BatteryControl")?;
-        let battery = batteries
+        let path = batteries
             .into_iter()
             .find(|battery| battery.active)
-            .ok_or(BatteryError::Unsupported)?;
-        Ok(Self {
-            connection,
-            battery,
-        })
+            .ok_or(BatteryError::Unsupported)?
+            .path;
+        Ok(Self { connection, path })
     }
 
     fn status(&self) -> Result<Status> {
         let response: StatusResponse = self.connection.exec_instance_method::<BatteryControl, _>(
-            &self.battery.path,
+            &self.path,
             "GetBatteryHealthControlStatus",
             StatusRequest {
                 battery: INTERNAL_BATTERY,
                 query: QUERY_FUNCTIONS,
-                reserved: vec![0; 2],
+                reserved: &[0; 2],
             },
         )?;
         match response.result.first() {
@@ -172,13 +170,13 @@ pub(crate) fn set(enabled: bool) -> Result<Status> {
     let response: LimitResponse = controller
         .connection
         .exec_instance_method::<BatteryControl, _>(
-            &controller.battery.path,
+            &controller.path,
             "SetBatteryHealthControl",
             LimitRequest {
                 battery: INTERNAL_BATTERY,
                 function: CHARGE_LIMIT,
                 state: u8::from(enabled),
-                reserved: vec![0; 5],
+                reserved: &[0; 5],
             },
         )?;
     if response.result != 0 {

@@ -2,6 +2,7 @@
 
 mod battery;
 mod device;
+mod startup;
 
 use gpui_kit::component::{
     ActiveTheme, Disableable, IconName, Sizable, TitleBar,
@@ -15,10 +16,12 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AppContext as _, ClipboardItem, Context, FontWeight, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    TaskExt as _, TitlebarOptions, Window, WindowBounds, WindowOptions, px, rems, size,
+    AppContext as _, ClipboardItem, Context, FontWeight, Hsla, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, StatefulInteractiveElement as _,
+    Styled as _, TaskExt as _, TitlebarOptions, Window, WindowBounds, WindowOptions, px, rems,
+    size,
 };
+use std::process::ExitCode;
 
 const APP_NAME: &str = "AcerControl";
 
@@ -29,10 +32,9 @@ enum Request {
 }
 
 struct ChargeLimitView {
-    status: Option<battery::Status>,
+    status: Option<Result<battery::Status, SharedString>>,
     device: Option<wmi::WMIResult<device::DeviceInfo>>,
     pending: Option<Request>,
-    error: Option<SharedString>,
 }
 
 impl ChargeLimitView {
@@ -41,7 +43,6 @@ impl ChargeLimitView {
             status: None,
             device: None,
             pending: None,
-            error: None,
         };
         view.request(Request::Read, cx);
         view
@@ -52,7 +53,6 @@ impl ChargeLimitView {
             return;
         }
         self.pending = Some(request);
-        self.error = None;
         cx.notify();
 
         cx.spawn(async move |view, cx| {
@@ -69,13 +69,7 @@ impl ChargeLimitView {
                 if let Some(device) = device {
                     view.device = Some(device);
                 }
-                match status {
-                    Ok(status) => view.status = Some(status),
-                    Err(error) => {
-                        view.status = None;
-                        view.error = Some(error.to_string().into());
-                    }
-                }
+                view.status = Some(status.map_err(|error| error.to_string().into()));
                 cx.notify();
             });
         })
@@ -87,10 +81,10 @@ impl ChargeLimitView {
         match self.pending {
             Some(Request::Read) => Some("正在读取限充状态".into()),
             Some(Request::Set(_)) => Some("正在设置限充".into()),
-            None => match self.status {
-                Some(status) if status.is_calibrating() => Some("电池正在校准".into()),
-                Some(_) => None,
-                None => Some(self.error.clone().unwrap_or_else(|| "状态未知".into())),
+            None => match self.status.as_ref()? {
+                Ok(status) if status.is_calibrating() => Some("电池正在校准".into()),
+                Ok(_) => None,
+                Err(error) => Some(error.clone()),
             },
         }
     }
@@ -99,31 +93,27 @@ impl ChargeLimitView {
 impl Render for ChargeLimitView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let status_color = if self.error.is_some() {
+        let busy = self.pending.is_some();
+        let status_color = if !busy && matches!(self.status, Some(Err(_))) {
             theme.danger
         } else {
             theme.muted_foreground
         };
-        let busy = self.pending.is_some();
-        let enabled = self.status.is_some_and(battery::Status::is_enabled);
-        let editable = self.status.is_some_and(|status| !status.is_calibrating());
+        let status = match self.status {
+            Some(Ok(status)) => Some(status),
+            _ => None,
+        };
+        let enabled = status.is_some_and(battery::Status::is_enabled);
+        let editable = status.is_some_and(|status| !status.is_calibrating());
 
         let limit = h_flex()
             .gap_4()
             .child(
-                v_flex()
+                Label::new("80% 充电上限")
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .flex_1()
-                    .min_w_0()
-                    .gap_1()
-                    .child(
-                        Label::new("80% 充电上限")
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .children(
-                        self.status_text()
-                            .map(|text| Label::new(text).text_sm().text_color(status_color)),
-                    ),
+                    .min_w_0(),
             )
             .child(
                 Switch::new("charge-limit")
@@ -149,7 +139,8 @@ impl Render for ChargeLimitView {
             Some(Err(_)) => ("读取失败", "读取失败"),
             None => ("读取中", "读取中"),
         };
-        let serial = serial_number.to_owned();
+        let serial_text = SharedString::from(serial_number.to_owned());
+        let serial = serial_text.clone();
         let device_info = DescriptionList::horizontal()
             .columns(1)
             .small()
@@ -162,9 +153,9 @@ impl Render for ChargeLimitView {
                     .id("serial-number")
                     .tooltip(|window, cx| Tooltip::new("点击复制序列号").build(window, cx))
                     .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(serial.clone()));
+                        cx.write_to_clipboard(ClipboardItem::new_string(serial.to_string()));
                     }))
-                    .child(Label::new(serial_number.to_owned()))
+                    .child(Label::new(serial_text))
                     .into_any_element(),
                 1,
             );
@@ -173,13 +164,15 @@ impl Render for ChargeLimitView {
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
-            .child(window_title_bar())
+            .child(window_title_bar(self.status_text(), status_color))
             .child(
                 v_flex()
                     .flex_1()
                     .min_h_0()
-                    .p_4()
-                    .gap_4()
+                    .id("main-content")
+                    .overflow_y_scroll()
+                    .p_3()
+                    .gap_2()
                     .child(
                         GroupBox::new()
                             .id("charge-limit-panel")
@@ -206,12 +199,34 @@ impl Render for ChargeLimitView {
     }
 }
 
-fn window_title_bar() -> TitleBar {
+fn window_title_bar(status: Option<SharedString>, status_color: Hsla) -> TitleBar {
     TitleBar::new()
         .window_controls(false)
-        .child(Label::new(APP_NAME).text_sm())
         .child(
             h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_3()
+                .pr_2()
+                .child(Label::new(APP_NAME).text_sm().flex_shrink_0())
+                .children(status.map(|text| {
+                    let tooltip = text.clone();
+                    h_flex()
+                        .min_w_0()
+                        .id("title-bar-status")
+                        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                        .child(
+                            Label::new(text)
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .text_color(status_color),
+                        )
+                })),
+        )
+        .child(
+            h_flex()
+                .flex_shrink_0()
                 .gap_1()
                 .pr_1()
                 .occlude()
@@ -236,7 +251,16 @@ fn window_title_bar() -> TitleBar {
         )
 }
 
-fn main() {
+fn main() -> ExitCode {
+    let _instance = match startup::prepare() {
+        Ok(Some(instance)) => instance,
+        Ok(None) => return ExitCode::SUCCESS,
+        Err(error) => {
+            startup::show_error(&error);
+            return ExitCode::FAILURE;
+        }
+    };
+
     gpui_kit::application()
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
@@ -246,11 +270,12 @@ fn main() {
                     title: Some(APP_NAME.into()),
                     ..TitleBar::title_bar_options()
                 }),
-                window_bounds: Some(WindowBounds::centered(None, size(px(420.), px(260.)), cx)),
-                window_min_size: Some(size(px(360.), px(250.))),
+                window_bounds: Some(WindowBounds::centered(None, size(px(420.), px(210.)), cx)),
+                is_resizable: false,
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, |_, cx| cx.new(ChargeLimitView::new))
                 .detach_and_log_err(cx);
         });
+    ExitCode::SUCCESS
 }

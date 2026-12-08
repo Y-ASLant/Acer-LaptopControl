@@ -5,7 +5,7 @@ Acer 笔记本 80% 充电上限（电池健康管理）控制工具。Windows �
 ## 功能
 
 - 开关 80% 充电上限；写入后回读固件状态确认，不一致则报错。
-- 开关直接表达开/关状态；仅在校准、读写进行中或出错时显示说明文字。
+- 开关直接表达开/关状态；读取、设置、校准和错误提示显示在标题栏，不挤占主界面空间。
 - 显示设备型号与序列号（`Win32_ComputerSystem`、`Win32_BIOS`）；点击序列号即复制。
 - 手动刷新；读写在后台线程执行，操作期间界面不阻塞。
 
@@ -13,18 +13,18 @@ Acer 笔记本 80% 充电上限（电池健康管理）控制工具。Windows �
 
 - 支持固件通过 `ROOT\WMI` 提供 `BatteryControl` 接口和 80% 限充能力的 Acer 笔记本。已在 Nitro AN515-46 的 Windows 11 上实测，Windows 10 尚未验证。
 - 需要 BIOS 版本 1.1.6 及以上。
-- 以管理员身份运行 AcerControl。程序通过 Windows WMI 直接访问固件，无需安装 Acer Care Center。
+- 启动时自动请求管理员权限。取消或无法提权时不会打开应用；同一台电脑只允许一个实例运行。无需安装 Acer Care Center。
 - 从源码构建需要最新版稳定 Rust 和 Windows MSVC C++ 构建工具。项目采用 Rust edition 2024，`just` 可选。
 
 ## 构建与运行
 
-在 Windows PowerShell 中执行以下命令。启动时会请求管理员权限。
+双击 `acer-control.exe` 并确认 Windows 的权限提示，或在 PowerShell 中从源码构建并启动：
 
 ```powershell
 git clone https://github.com/Y-ASLant/Acer-LaptopControl.git
 Set-Location Acer-LaptopControl
 cargo build --release --locked
-Start-Process -FilePath '.\target\release\acer-control.exe' -Verb RunAs
+Start-Process -FilePath '.\target\release\acer-control.exe'
 ```
 
 | 配方 | 命令 | 作用 |
