@@ -18,8 +18,9 @@ use gpui_kit::component::{
 use gpui_kit::{
     Anchor, AnyView, AppContext as _, ClipboardEntry, ClipboardItem, Context, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, TaskExt as _, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, anchored, deferred, prelude::FluentBuilder, px, rems, size,
+    StatefulInteractiveElement as _, StyleRefinement, Styled as _, Task, TaskExt as _,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, anchored, deferred,
+    prelude::FluentBuilder, px, rems, size,
 };
 use std::{process::ExitCode, time::Duration};
 
@@ -146,13 +147,7 @@ impl Render for ChargeLimitView {
 
         let limit = h_flex()
             .gap_4()
-            .child(
-                Label::new("80% 充电上限")
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .flex_1()
-                    .min_w_0(),
-            )
+            .child(Label::new("80% 充电上限").text_lg().flex_1().min_w_0())
             .child(
                 Switch::new("charge-limit")
                     .accessibility_label("80% 充电上限")
@@ -164,7 +159,7 @@ impl Render for ChargeLimitView {
             );
 
         let refresh = Button::new("refresh-status")
-            .small()
+            .xsmall()
             .ghost()
             .label("刷新状态")
             .disabled(busy)
@@ -172,38 +167,53 @@ impl Render for ChargeLimitView {
                 view.request(Request::Read, cx);
             }));
 
-        let (model, serial_number, bios_version) = match &self.device {
-            Some(Ok(device)) => (
-                device.model(),
-                device.serial_number(),
-                device.bios_version(),
-            ),
-            Some(Err(_)) => ("读取失败", "读取失败", "读取失败"),
-            None => ("读取中", "读取中", "读取中"),
+        let (info, unavailable) = match &self.device {
+            Some(Ok(info)) => (Some(info), "未提供"),
+            Some(Err(_)) => (None, "读取失败"),
+            None => (None, "读取中"),
         };
-        let serial_text = SharedString::from(serial_number.to_owned());
-        let serial = serial_text.clone();
-        let bios_text = SharedString::from(format!("BIOS 版本：{bios_version}"));
+        let display = |value: Option<&str>| -> SharedString {
+            value.map_or_else(|| unavailable.into(), |value| value.to_owned().into())
+        };
+        let model = display(info.and_then(device::DeviceInfo::model));
+        let serial = info
+            .and_then(device::DeviceInfo::serial_number)
+            .map(|value| SharedString::from(value.to_owned()));
+        let serial_text = serial.clone().unwrap_or_else(|| unavailable.into());
+        let bios_text = display(info.and_then(device::DeviceInfo::bios_version));
         let bios_tooltip = bios_text.clone();
         let device_info = DescriptionList::horizontal()
             .columns(1)
             .small()
             .label_width(rems(5.))
-            .item("型号", Label::new(model.to_owned()).into_any_element(), 1)
+            .item("型号", Label::new(model).into_any_element(), 1)
             .item(
                 "序列号",
                 h_flex()
-                    .cursor_pointer()
                     .id("serial-number")
-                    .when(self.serial_copy_feedback.is_none(), |this| {
-                        this.tooltip(|window, cx| Tooltip::new("点击复制序列号").build(window, cx))
+                    .when_some(serial, |this, serial| {
+                        this.cursor_pointer()
+                            .when(self.serial_copy_feedback.is_none(), |this| {
+                                this.tooltip(|window, cx| {
+                                    Tooltip::new("点击复制序列号").build(window, cx)
+                                })
+                            })
+                            .on_click(cx.listener(
+                                move |view, event: &gpui_kit::ClickEvent, window, cx| {
+                                    view.copy_serial(&serial, event.position(), window, cx);
+                                },
+                            ))
                     })
-                    .on_click(
-                        cx.listener(move |view, event: &gpui_kit::ClickEvent, window, cx| {
-                            view.copy_serial(&serial, event.position(), window, cx);
-                        }),
-                    )
                     .child(Label::new(serial_text))
+                    .into_any_element(),
+                1,
+            )
+            .item(
+                "BIOS 版本",
+                h_flex()
+                    .id("bios-version")
+                    .tooltip(move |window, cx| Tooltip::new(bios_tooltip.clone()).build(window, cx))
+                    .child(Label::new(bios_text).min_w_0().truncate())
                     .into_any_element(),
                 1,
             );
@@ -220,11 +230,12 @@ impl Render for ChargeLimitView {
                     .id("main-content")
                     .overflow_y_scroll()
                     .p_3()
-                    .gap_2()
+                    .gap_1()
                     .child(
                         GroupBox::new()
                             .id("charge-limit-panel")
                             .outline()
+                            .content_style(StyleRefinement::default().py_2())
                             .child(limit),
                     )
                     .child(
@@ -232,32 +243,15 @@ impl Render for ChargeLimitView {
                             .id("device-panel")
                             .title(
                                 h_flex()
-                                    .gap_3()
+                                    .justify_between()
                                     .child(
                                         Label::new("设备信息")
                                             .text_sm()
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .flex_shrink_0(),
+                                            .font_weight(FontWeight::MEDIUM),
                                     )
-                                    .child(
-                                        h_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .id("bios-version")
-                                            .tooltip(move |window, cx| {
-                                                Tooltip::new(bios_tooltip.clone()).build(window, cx)
-                                            })
-                                            .child(
-                                                Label::new(bios_text)
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .text_sm()
-                                                    .text_color(theme.muted_foreground),
-                                            ),
-                                    )
-                                    .child(refresh.flex_shrink_0()),
+                                    .child(refresh),
                             )
-                            .gap_2()
+                            .gap_1()
                             .child(device_info),
                     ),
             )

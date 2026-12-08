@@ -5,13 +5,13 @@ Acer 笔记本的 Windows 限充工具，用于开关固件提供的 80% 充电�
 ## 功能
 
 - 开关限充或手动刷新；读取、设置和错误提示显示在标题栏。
-- 设备信息显示型号、序列号和 BIOS 版本。点击序列号可复制，成功后会短暂提示。
+- 设备信息显示型号、序列号和 BIOS 版本。序列号可用时，点击即可复制，成功后会短暂提示。
 
 ## 运行要求
 
 - 需要支持 80% 限充的 Acer 笔记本。已在 Nitro AN515-46（Windows 11）上验证；Windows 10 尚未验证。
 - 需要 BIOS 版本 1.1.6 及以上。
-- 启动时会请求管理员权限，取消则不打开应用。无需安装 Acer Care Center。
+- `acer-control.exe` 要求管理员权限：双击由 Windows 请求 UAC 授权，取消或未授权时不会启动。无需安装 Acer Care Center。
 
 ## 构建与运行
 
@@ -24,7 +24,7 @@ cargo build --release --locked
 Start-Process -FilePath '.\target\release\acer-control.exe'
 ```
 
-已安装 `just` 时，可用 `just build` 构建、`just clean` 清理、`just fmt` 格式化。
+已安装 `just` 时，可用 `just build` 构建、`just check` 检查、`just clean` 清理、`just fmt` 格式化。
 
 ## 常见情况
 

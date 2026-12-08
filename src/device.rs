@@ -17,22 +17,22 @@ struct Bios {
 
 /// The model, serial number, and BIOS version reported by Windows.
 pub(crate) struct DeviceInfo {
-    model: String,
-    serial_number: String,
-    bios_version: String,
+    model: Option<String>,
+    serial_number: Option<String>,
+    bios_version: Option<String>,
 }
 
 impl DeviceInfo {
-    pub(crate) fn model(&self) -> &str {
-        &self.model
+    pub(crate) fn model(&self) -> Option<&str> {
+        self.model.as_deref()
     }
 
-    pub(crate) fn serial_number(&self) -> &str {
-        &self.serial_number
+    pub(crate) fn serial_number(&self) -> Option<&str> {
+        self.serial_number.as_deref()
     }
 
-    pub(crate) fn bios_version(&self) -> &str {
-        &self.bios_version
+    pub(crate) fn bios_version(&self) -> Option<&str> {
+        self.bios_version.as_deref()
     }
 }
 
@@ -47,17 +47,38 @@ pub(crate) fn read() -> WMIResult<DeviceInfo> {
         version,
     } = bios.into_iter().next().unwrap_or_default();
     Ok(DeviceInfo {
-        model: display_value(systems.into_iter().next().and_then(|system| system.model)),
-        serial_number: display_value(serial_number),
-        bios_version: display_value(version),
+        model: systems
+            .into_iter()
+            .next()
+            .and_then(|system| system.model)
+            .and_then(reported_value),
+        serial_number: serial_number.and_then(reported_value),
+        bios_version: version.and_then(reported_value),
     })
 }
 
-fn display_value(value: Option<String>) -> String {
-    value
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("To Be Filled By O.E.M."))
-        .unwrap_or("未提供")
-        .to_owned()
+fn reported_value(value: String) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("To Be Filled By O.E.M.") {
+        None
+    } else if trimmed.len() == value.len() {
+        Some(value)
+    } else {
+        Some(trimmed.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reported_value;
+
+    #[test]
+    fn ignores_oem_placeholders_with_whitespace() {
+        assert_eq!(reported_value(" \tto be filled by o.e.m. ".into()), None);
+    }
+
+    #[test]
+    fn ignores_blank_reported_values() {
+        assert_eq!(reported_value(" \t ".into()), None);
+    }
 }
