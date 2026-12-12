@@ -28,7 +28,7 @@ impl Status {
 pub(crate) enum BatteryError {
     #[error("请以管理员身份运行 AcerControl。")]
     AccessDenied,
-    #[error("固件未提供 80% 限充功能。")]
+    #[error("固件不支持")]
     Unsupported,
     #[error("电池正在校准，完成后再调整限充。")]
     Calibrating,

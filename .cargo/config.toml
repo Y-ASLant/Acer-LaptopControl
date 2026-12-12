@@ -1,3 +1,3 @@
-# MSVC 链接器：不生成 PDB 调试文件（release 产物约 3.3 MB），可执行文件本身不受影响。
+# MSVC 链接器不生成单独的 PDB 调试文件。
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "link-arg=/DEBUG:NONE"]
