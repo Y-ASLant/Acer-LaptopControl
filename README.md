@@ -1,35 +1,36 @@
 # AcerControl
 
-Acer 笔记本的 Windows 限充工具，用于开关固件提供的 80% 充电上限。
+Acer 笔记本的 Windows 限充工具，无需安装 Acer Care Center。
 
-## 功能
+- 开启或关闭 80% 充电上限，手动刷新限充状态。
+- 查看设备型号、序列号和 BIOS 版本，点击序列号即可复制。
 
-- 开关限充或手动刷新；读取、设置和错误提示显示在标题栏。
-- 设备信息显示型号、序列号和 BIOS 版本。序列号可用时，点击即可复制，成功后会短暂提示。
+## 分支区别
 
-## 运行要求
+**两个分支功能相同，仅界面技术栈不同。** 两者都使用 Rust，通过 WMI 调用相同的 Acer 固件接口，对机型和 BIOS 的要求一致。
 
-- 需要支持 80% 限充的 Acer 笔记本。已在 Nitro AN515-46（Windows 11）上验证；Windows 10 尚未验证。
-- 需要 BIOS 版本 1.1.6 及以上。
-- `acer-control.exe` 要求管理员权限：双击由 Windows 请求 UAC 授权，取消或未授权时不会启动。无需安装 Acer Care Center。
+| 分支 | 界面框架 |
+| --- | --- |
+| [master](https://github.com/Y-ASLant/Acer-LaptopControl/tree/master) | GPUI（gpui-kit） |
+| [cpui](https://github.com/Y-ASLant/Acer-LaptopControl/tree/cpui) | [CPUI](https://github.com/DEEIX-AI/cpui) |
 
-## 构建与运行
+## 使用
 
-双击 `acer-control.exe` 并确认 Windows 权限提示。从源码构建需要最新版稳定 Rust 和 Windows MSVC C++ 构建工具：
+需要支持 80% 限充的 Acer 笔记本，BIOS 版本须为 1.1.6 或更高。已在 Nitro AN515-46（Windows 11）上验证，Windows 10 尚未验证。
+
+从 [Releases](https://github.com/Y-ASLant/Acer-LaptopControl/releases) 下载 `acer-control.exe`，双击运行并确认管理员权限提示。若电池正在校准，请等校准完成后再切换限充开关。
+
+## 从源码构建
+
+需要稳定版 Rust 和 Windows MSVC C++ 构建工具。以下命令构建 `master`，如需 CPUI 版，将 `--branch master` 改为 `--branch cpui`。
 
 ```powershell
-git clone https://github.com/Y-ASLant/Acer-LaptopControl.git
+git clone --branch master https://github.com/Y-ASLant/Acer-LaptopControl.git
 Set-Location Acer-LaptopControl
 cargo build --release --locked
-Start-Process -FilePath '.\target\release\acer-control.exe'
 ```
 
-已安装 `just` 时，可用 `just build` 构建、`just check` 检查、`just clean` 清理、`just fmt` 格式化。
-
-## 常见情况
-
-- **提示固件不支持限充**：检查机型和 BIOS 版本。
-- **电池正在校准**：校准完成后再切换限充开关。
+生成的程序位于 `target\release\acer-control.exe`。
 
 ## 许可证
 
